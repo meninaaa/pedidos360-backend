@@ -56,6 +56,7 @@ services:
         rabbitmqctl stop_app &&
         (rabbitmqctl join_cluster rabbit@rabbit1 || true) &&
         rabbitmqctl start_app &&
+        (rabbitmqctl set_policy ha-colas '^q[.]' '{\"ha-mode\":\"all\",\"ha-sync-mode\":\"automatic\"}' --apply-to queues || true) &&
         wait
       "
     depends_on:
@@ -112,6 +113,7 @@ services:
   kafka-1:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-1-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -136,6 +138,7 @@ services:
   kafka-2:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-2-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -160,6 +163,7 @@ services:
   kafka-3:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-3-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -227,6 +231,7 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:oracle:thin:@oracle-pedidos360:1521/XEPDB1
       - SPRING_DATASOURCE_USERNAME=pedidos360
       - SPRING_DATASOURCE_PASSWORD=password
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:-pedidos360-internal-key}
     depends_on:
       oracle-db:
         condition: service_healthy
@@ -246,7 +251,11 @@ services:
       - SPRING_DATASOURCE_USERNAME=pedidos360
       - SPRING_DATASOURCE_PASSWORD=password
       - SPRING_RABBITMQ_HOST=rabbit1-pedidos360
+      - SPRING_RABBITMQ_ADDRESSES=${SPRING_RABBITMQ_ADDRESSES:-rabbit1-pedidos360:5672,rabbit2-pedidos360:5672}
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka-1:29092,kafka-2:29093,kafka-3:29094
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:-pedidos360-internal-key}
+      - PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL:-http://localhost:8080/api/bff}
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:4200}
     depends_on:
       oracle-db:
         condition: service_healthy
@@ -271,6 +280,7 @@ services:
       - "8083:8083"
     environment:
       - SPRING_RABBITMQ_HOST=rabbit1-pedidos360
+      - SPRING_RABBITMQ_ADDRESSES=${SPRING_RABBITMQ_ADDRESSES:-rabbit1-pedidos360:5672,rabbit2-pedidos360:5672}
       - SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka-1:29092,kafka-2:29093,kafka-3:29094
     depends_on:
       rabbit1:
@@ -341,6 +351,8 @@ services:
       - "8086:8086"
     environment:
       - SPRING_RABBITMQ_HOST=rabbit1-pedidos360
+      - SPRING_RABBITMQ_ADDRESSES=${SPRING_RABBITMQ_ADDRESSES:-rabbit1-pedidos360:5672,rabbit2-pedidos360:5672}
+      - RABBITMQ_MANAGEMENT_URL=http://rabbit1-pedidos360:15672
     depends_on:
       rabbit1:
         condition: service_healthy
@@ -382,11 +394,15 @@ services:
       - AUDIT_SERVICE_URL=http://audit-pedidos360:8084
       - REPORT_SERVICE_URL=http://report-pedidos360:8085
       - KAFKA_ADMIN_SERVICE_URL=http://kafka-admin-pedidos360:8087
+      - RABBIT_ADMIN_SERVICE_URL=http://admin-pedidos360:8086
+      - FRONTEND_BASE_URL=${FRONTEND_BASE_URL:-http://localhost:4200}
     depends_on:
       - ms-catalog
       - ms-orders
       - ms-audit
       - ms-report
+      - ms-admin
+      - ms-kafka-admin
     restart: on-failure
     networks:
       - pedidos360-net

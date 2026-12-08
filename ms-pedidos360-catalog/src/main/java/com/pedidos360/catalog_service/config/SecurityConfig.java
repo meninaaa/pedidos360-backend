@@ -21,6 +21,10 @@ public class SecurityConfig {
     @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}")
     private String issuerUri;
 
+    // Clave compartida con ms-orders para llamadas internas sin JWT de usuario (retorno de Webpay).
+    @Value("${INTERNAL_API_KEY:}")
+    private String internalApiKey;
+
     @Value("${spring.security.oauth2.resourceserver.jwt.audiences}")
     private String audience;
 
@@ -30,6 +34,16 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .authorizeHttpRequests(authz -> authz
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/catalog/products/*/reduce-stock")
+                    .access((authentication, context) -> {
+                        String provided = context.getRequest().getHeader("X-Internal-Key");
+                        boolean claveInternaValida = internalApiKey != null && !internalApiKey.isBlank()
+                                && internalApiKey.equals(provided);
+                        org.springframework.security.core.Authentication auth = authentication.get();
+                        boolean jwtValido = auth != null && auth.isAuthenticated()
+                                && !(auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken);
+                        return new org.springframework.security.authorization.AuthorizationDecision(claveInternaValida || jwtValido);
+                    })
                 .anyRequest().authenticated()
             )
             .oauth2ResourceServer(oauth2 -> oauth2

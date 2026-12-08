@@ -22,6 +22,10 @@ import java.util.stream.Collectors;
 public class KafkaAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(KafkaAdminService.class);
+    /** Tópicos del flujo de negocio: no se permite eliminarlos desde la API para no romper auditoría ni reportería. */
+    private static final Set<String> TOPICOS_RESERVADOS = Set.of(
+            "orders.events", "audit.timeline", "orders.events.DLT", "audit.timeline.DLT");
+
     private final AdminClient adminClient;
 
     public KafkaAdminService(AdminClient adminClient) {
@@ -145,6 +149,9 @@ public class KafkaAdminService {
     }
 
     public void deleteTopic(String topicName) throws ExecutionException, InterruptedException {
+        if (topicName != null && (TOPICOS_RESERVADOS.contains(topicName) || topicName.startsWith("__"))) {
+            throw new IllegalStateException("El tópico '" + topicName + "' es reservado y no puede eliminarse");
+        }
         adminClient.deleteTopics(Collections.singletonList(topicName)).all().get();
         log.info("Tópico '{}' eliminado", topicName);
     }

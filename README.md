@@ -158,7 +158,7 @@ Los tópicos principales se declaran explícitamente con 3 particiones, factor d
 |---|---|---|---|---|
 | `orders.events` | 3 / RF 3 | `ms-pedidos360-orders` | `ms-pedidos360-report` (`report-group`) | Fuente para el cálculo de KPIs: ventas totales, pedidos activos, lead time promedio y top productos. |
 | `audit.timeline` | 3 / RF 3 | `ms-pedidos360-orders` | `ms-pedidos360-audit` (`audit-group`) | Timeline inmutable de trazabilidad de pedidos. |
-| `audit.timeline.DLT` / `orders.events.DLT` | 1 / RF 3 | Spring Kafka (`@RetryableTopic`) | `@DltHandler` | Aislamiento de mensajes con payload inválido o errores tras los reintentos configurados. |
+| `audit.timeline.DLT` / `orders.events.DLT` | 3 / RF 3 | Spring Kafka (`@RetryableTopic`) | `@DltHandler` | Aislamiento de mensajes con payload inválido o errores tras los reintentos configurados. |
 
 ### Publicación
 
@@ -208,7 +208,7 @@ spring:
 
 ## Microservicio administrador de Kafka (`ms-pedidos360-kafka_admin`)
 
-Servicio independiente (puerto **8087**) que administra tópicos y consumer groups del clúster Kafka usando `AdminClient` de Apache Kafka. Todas sus rutas requieren un token JWT válido de Azure AD con rol `Admin` / `Administrador` (`@PreAuthorize("hasAnyRole('Admin', 'Administrador')")`).
+Servicio independiente (puerto **8087**) que administra tópicos y consumer groups del clúster Kafka usando `AdminClient` de Apache Kafka. Todas sus rutas requieren un token JWT válido de Azure AD con rol `Admin` / `Administrador`. Los tópicos del flujo de negocio (`orders.events`, `audit.timeline` y sus `.DLT`) están protegidos contra eliminación (HTTP 403).
 
 ### Operaciones expuestas (`/api/kafka-admin`)
 
@@ -217,7 +217,7 @@ Servicio independiente (puerto **8087**) que administra tópicos y consumer grou
 | Listar tópicos | `GET` | `/api/kafka-admin/topics` |
 | Ver detalle y configuración de un tópico | `GET` | `/api/kafka-admin/topics/{topicName}` |
 | Crear tópico (particiones, réplicas y configs) | `POST` | `/api/kafka-admin/topics` |
-| Actualizar configuración de un tópico | `PUT` | `/api/kafka-admin/topics/{topicName}/config` |
+| Actualizar configuración / particiones de un tópico | `PUT` (o `PATCH`) | `/api/kafka-admin/topics/{topicName}` (alias `/config`) |
 | Eliminar tópico | `DELETE` | `/api/kafka-admin/topics/{topicName}` |
 | Listar consumer groups | `GET` | `/api/kafka-admin/consumer-groups` |
 | Ver estado, miembros y lag de un grupo | `GET` | `/api/kafka-admin/consumer-groups/{groupId}` |
@@ -242,6 +242,8 @@ docker exec rabbit1-pedidos360 rabbitmqctl cluster_status
 ```
 
 o desde el Management UI (`http://<host>:15672`, pestaña *Overview* → *Nodes*), donde deben aparecer los dos nodos en ejecución.
+
+Al unirse al clúster, `rabbit2` aplica la policy `ha-colas` (`^q[.]`, `ha-mode: all`, sincronización automática), que replica en ambos nodos las colas `q.*`. Los microservicios se conectan con `SPRING_RABBITMQ_ADDRESSES=rabbit1-pedidos360:5672,rabbit2-pedidos360:5672`, de modo que si cae un nodo el cliente se reconecta al otro. El archivo independiente `infra/mq/compose.yml` levanta este mismo clúster de dos nodos.
 
 ### Topología declarada
 
@@ -295,7 +297,8 @@ Cada consumidor recibe el `Channel` y el `Message` y confirma de forma explícit
 | Situación | Comportamiento |
 |---|---|
 | Procesamiento correcto | `channel.basicAck(deliveryTag, false)`. |
-| Error al procesar | `channel.basicNack(deliveryTag, false, false)`: rechazo sin requeue, por lo que el mensaje es enrutado por el DLX (`cmd.dead.dlx`) a la DLQ de su cola. |
+| Error al procesar | Hasta 3 intentos con espera creciente; si persiste, `channel.basicNack(deliveryTag, false, false)`: rechazo sin requeue, por lo que el mensaje es enrutado por el DLX (`cmd.dead.dlx`) a la DLQ de su cola. |
+| Mensaje en una DLQ | `ms-notify` consume `q.cmd.*.dlq`, **registra en el log** el mensaje no entregado (cola de origen, motivo, nº de rechazos y cuerpo), lo traslada a la cola de estacionamiento `q.cmd.parking` (evidencia revisable en el Management UI) y confirma con ACK. |
 
 ## Microservicio administrador de RabbitMQ (`ms-pedidos360-rabbit_admin`)
 
@@ -310,15 +313,29 @@ Servicio independiente (puerto **8086**) que administra la topología del clúst
 
 ### Operaciones expuestas
 
-La API REST del administrador cuelga de la ruta base `/api/admin` (la misma que enruta el API Gateway hacia este servicio):
+La API REST del administrador cuelga de `/api/admin/rabbit` (el frontend la consume a través del BFF en `/api/bff/rabbit-admin/**`). Todas las rutas exigen JWT válido con rol `Admin` / `Administrador` (`SecurityConfig`): sin token responde 401 y con otro rol 403.
 
-| Operación | Método HTTP | Rol requerido |
+| Operación | Método HTTP | Ruta |
 |---|---|---|
-| Crear una cola | `POST` | Admin |
-| Eliminar una cola | `DELETE` | Admin |
-| Crear un exchange (`direct` o `topic`) | `POST` | Admin |
-| Eliminar un exchange | `DELETE` | Admin |
-| Crear un binding (exchange, cola y routing key) | `POST` | Admin |
+| Listar colas (mensajes listos / sin ACK, consumidores, nodo) | `GET` | `/api/admin/rabbit/queues` |
+| Crear una cola (opcional: dead-letter exchange, routing key, TTL) | `POST` | `/api/admin/rabbit/queues` |
+| Eliminar una cola | `DELETE` | `/api/admin/rabbit/queues/{name}` |
+| Listar exchanges | `GET` | `/api/admin/rabbit/exchanges` |
+| Crear un exchange (`direct`, `topic` o `fanout`) | `POST` | `/api/admin/rabbit/exchanges` |
+| Eliminar un exchange | `DELETE` | `/api/admin/rabbit/exchanges/{name}` |
+| Listar bindings | `GET` | `/api/admin/rabbit/bindings` |
+| Crear un binding (exchange, cola y routing key) | `POST` | `/api/admin/rabbit/bindings` |
+| Eliminar un binding | `DELETE` | `/api/admin/rabbit/bindings?exchange=&queue=&routingKey=` |
+
+Ejemplos de cuerpo:
+
+```json
+{ "name": "q.pedidos.nueva", "deadLetterExchange": "cmd.dead.dlx", "deadLetterRoutingKey": "pedidos.nueva" }
+{ "name": "ex.eventos", "type": "topic" }
+{ "exchange": "ex.eventos", "queue": "q.pedidos.nueva", "routingKey": "pedidos.*" }
+```
+
+Validaciones: nombre vacío, caracteres no permitidos o tipo de exchange inválido responden **HTTP 400** sin tocar el broker. Los recursos de la topología base (`cmd.direct`, `cmd.topic`, `cmd.dead.dlx`, `q.cmd.*`) no pueden eliminarse (HTTP 409). Los listados se obtienen del Management API (`RABBITMQ_MANAGEMENT_URL`).
 
 ### Métricas de monitoreo (Management UI)
 
@@ -354,7 +371,7 @@ La API REST del administrador cuelga de la ruta base `/api/admin` (la misma que 
 | `GET` | `/api/bff/reports/lead-time-trend` | Admin | Lead time por pedido entregado. |
 | `GET` | `/api/bff/reports/top-productos` | Admin | Ranking de productos más vendidos desde `OrderItemDTO`. |
 | `*` | `/api/bff/kafka-admin/**` | Admin | Proxy hacia `ms-pedidos360-kafka_admin` para gestión de tópicos y grupos Kafka. |
-| `*` | `/api/admin/**` | Admin | Administración de colas, exchanges y bindings de RabbitMQ (ver sección del administrador). |
+| `*` | `/api/bff/rabbit-admin/**` | Admin | Proxy hacia `ms-pedidos360-rabbit_admin` para administrar colas, exchanges y bindings de RabbitMQ. |
 | `POST` | `/api/bff/payments/create` | Usuario autenticado | Inicia un pago Webpay. |
 | `GET` | `/api/bff/payments/commit` | Pública | Confirmación de pago y redirección al frontend. |
 
@@ -449,6 +466,19 @@ spring:
           issuer-uri: https://login.microsoftonline.com/<TENANT_ID>/v2.0
           audiences: <API_CLIENT_ID>
 ```
+
+## Variables de entorno para AWS
+
+Copiar `infra/apps/.env.example` a `infra/apps/.env` y completar:
+
+| Variable | Uso |
+|---|---|
+| `PUBLIC_API_BASE_URL` | URL pública del API Gateway + `/api/bff`; Transbank retorna a `…/payments/commit`. |
+| `FRONTEND_BASE_URL` | URL del frontend; orders y BFF redirigen a `/payment-result` tras el pago. |
+| `INTERNAL_API_KEY` | Clave compartida orders ↔ catalog. El retorno de Webpay es público (sin JWT), así que el descuento de stock se autentica con el header `X-Internal-Key`. |
+| `SPRING_RABBITMQ_ADDRESSES` | Nodos del clúster RabbitMQ. |
+
+Sin `.env` se usan los valores locales por defecto.
 
 ## Ejecución con Docker Compose
 

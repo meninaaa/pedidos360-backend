@@ -148,6 +148,26 @@ jobs:
             modulo: "ms-pedidos360-kafka_admin"
             test: "KafkaAdminSecurityTest#cuandoRolAdmin_entoncesPermiteListarTopicos"
 
+          - prueba: "23. RabbitMQ Admin: solicitud sin token"
+            resultado: "Retorna HTTP 401 Unauthorized."
+            modulo: "ms-pedidos360-rabbit_admin"
+            test: "RabbitAdminSecurityTest#cuandoSinToken_entoncesRetornaUnauthorized"
+
+          - prueba: "24. RabbitMQ Admin: solicitud con rol Cliente"
+            resultado: "Retorna HTTP 403 Forbidden."
+            modulo: "ms-pedidos360-rabbit_admin"
+            test: "RabbitAdminSecurityTest#cuandoRolCliente_entoncesRetornaForbidden"
+
+          - prueba: "25. RabbitMQ Admin: solicitud con rol Admin"
+            resultado: "Retorna HTTP 200 OK y permite administrar colas, exchanges y bindings."
+            modulo: "ms-pedidos360-rabbit_admin"
+            test: "RabbitAdminSecurityTest#cuandoRolAdmin_entoncesPermiteListarColas"
+
+          - prueba: "26. RabbitMQ Admin: exchanges, bindings y topología base protegida"
+            resultado: "Crea exchange topic y bindings válidos; rechaza tipos inválidos y la eliminación de recursos base."
+            modulo: "ms-pedidos360-rabbit_admin"
+            test: "RabbitAdminTopologyTest"
+
     steps:
       - name: Checkout del código
         uses: actions/checkout@v4

@@ -15,6 +15,7 @@ spring:
     port: 5672
     username: guest
     password: guest
+    # Con SPRING_RABBITMQ_ADDRESSES=rabbit1:5672,rabbit2:5672 el cliente usa ambos nodos del clúster
 
   security:
     oauth2:
@@ -22,3 +23,10 @@ spring:
         jwt:
           issuer-uri: https://login.microsoftonline.com/999128ab-cdb0-42d7-892c-d7e8752556f9/v2.0
           audiences: d7430172-cf9c-438e-8a3a-210f88d2d23c
+
+# Management API de RabbitMQ (solo lectura: listar colas, exchanges y bindings)
+rabbitmq:
+  management:
+    url: ${RABBITMQ_MANAGEMENT_URL:http://rabbit1-pedidos360:15672}
+    username: guest
+    password: guest

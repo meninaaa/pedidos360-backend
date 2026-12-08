@@ -1,5 +1,9 @@
 package com.pedidos360.kafkaadmin.exception;
 
+import org.apache.kafka.common.errors.InvalidConfigurationException;
+import org.apache.kafka.common.errors.InvalidPartitionsException;
+import org.apache.kafka.common.errors.InvalidReplicationFactorException;
+import org.apache.kafka.common.errors.InvalidRequestException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.springframework.http.HttpStatus;
@@ -25,6 +29,11 @@ public class GlobalExceptionHandler {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
                     .body(Map.of("error", "Tópico o partición no encontrada", "detail", cause.getMessage()));
         }
+        if (cause instanceof InvalidPartitionsException || cause instanceof InvalidConfigurationException
+                || cause instanceof InvalidReplicationFactorException || cause instanceof InvalidRequestException) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Configuración inválida para el clúster Kafka", "detail", cause.getMessage()));
+        }
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(Map.of("error", "Error ejecutando operación en Kafka AdminClient",
                         "detail", cause != null ? cause.getMessage() : ex.getMessage()));
@@ -37,5 +46,11 @@ public class GlobalExceptionHandler {
                 .findFirst()
                 .orElse("Datos de entrada inválidos");
         return ResponseEntity.badRequest().body(Map.of("error", msg));
+    }
+
+    /** Intento de eliminar un tópico reservado del flujo de negocio. */
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Object> handleReserved(IllegalStateException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", ex.getMessage()));
     }
 }

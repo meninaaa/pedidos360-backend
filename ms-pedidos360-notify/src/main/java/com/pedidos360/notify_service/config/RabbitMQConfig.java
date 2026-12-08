@@ -45,6 +45,9 @@ public class RabbitMQConfig {
     @Bean Binding bindKitchenDlx() { return BindingBuilder.bind(kitchenDlq()).to(cmdDeadDlx()).with("kitchen.ticket"); }
     @Bean Binding bindInvoiceDlx() { return BindingBuilder.bind(invoiceDlq()).to(cmdDeadDlx()).with("invoice.gen"); }
 
+    // 6b. Cola de estacionamiento (parking lot): evidencia de mensajes que ya pasaron por una DLQ
+    @Bean Queue parkingQueue() { return QueueBuilder.durable("q.cmd.parking").build(); }
+
     // 7. Habilitar soporte JSON para RabbitMQ (Mantenemos el tuyo)
     @Bean MessageConverter jsonMessageConverter() { return new Jackson2JsonMessageConverter(); }
 }

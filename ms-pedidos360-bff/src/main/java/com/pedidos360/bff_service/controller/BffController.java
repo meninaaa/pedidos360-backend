@@ -40,6 +40,12 @@ public class BffController {
     @Value("${KAFKA_ADMIN_SERVICE_URL:http://kafka-admin-pedidos360:8087}")
     private String kafkaAdminUrl;
 
+    @Value("${RABBIT_ADMIN_SERVICE_URL:http://admin-pedidos360:8086}")
+    private String rabbitAdminUrl;
+
+    @Value("${FRONTEND_BASE_URL:http://localhost:4200}")
+    private String frontendBaseUrl;
+
     public BffController(RestTemplate restTemplate) {
         this.restTemplate = restTemplate;
     }
@@ -195,11 +201,11 @@ public class BffController {
             if (result != null && result.containsKey("url")) {
                 response.sendRedirect(result.get("url"));
             } else {
-                response.sendRedirect("http://localhost:4200/payment-result?status=failed");
+                response.sendRedirect(frontendBaseUrl + "/payment-result?status=failed");
             }
         } catch (Exception e) {
             System.err.println("Error en el BFF al procesar commit: " + e.getMessage());
-            response.sendRedirect("http://localhost:4200/payment-result?status=failed");
+            response.sendRedirect(frontendBaseUrl + "/payment-result?status=failed");
         }
     }
 
@@ -296,6 +302,35 @@ public class BffController {
             return restTemplate.exchange(targetUrl, method, entity, Object.class);
         } catch (HttpStatusCodeException ex) {
             return ResponseEntity.status(ex.getStatusCode()).body(ex.getResponseBodyAsString());
+        }
+    }
+
+    // ==========================================
+    // MÓDULO DE ADMINISTRACIÓN RABBITMQ (RABBIT_ADMIN)
+    // ==========================================
+
+    @RequestMapping(value = "/rabbit-admin/**", method = {RequestMethod.GET, RequestMethod.POST, RequestMethod.PUT, RequestMethod.DELETE})
+    public ResponseEntity<?> proxyRabbitAdmin(
+            HttpServletRequest request,
+            @RequestBody(required = false) Object body,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+
+        String uri = request.getRequestURI();
+        String subPath = uri.substring(uri.indexOf("/rabbit-admin") + "/rabbit-admin".length());
+        String targetUrl = rabbitAdminUrl + "/api/admin/rabbit" + subPath;
+
+        if (request.getQueryString() != null && !request.getQueryString().isEmpty()) {
+            targetUrl += "?" + request.getQueryString();
+        }
+
+        HttpEntity<Object> entity = createHttpEntity(body, authHeader);
+        HttpMethod method = HttpMethod.valueOf(request.getMethod());
+
+        try {
+            // URI ya codificada: evita que RestTemplate la vuelva a codificar
+            return restTemplate.exchange(java.net.URI.create(targetUrl), method, entity, Object.class);
+        } catch (HttpStatusCodeException ex) {
+            return ResponseEntity.status(ex.getStatusCode()).contentType(MediaType.APPLICATION_JSON).body(ex.getResponseBodyAsString());
         }
     }
 }

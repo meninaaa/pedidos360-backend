@@ -89,7 +89,7 @@ public class ReportMetricsService {
                 ventasTotales += total;
                 Instant creacion = fechaCreacionPorPedido.remove(orderId);
                 if (creacion != null) {
-                    double horas = Duration.between(creacion, timestamp).toMinutes() / 60.0;
+                    double horas = Math.max(0, Duration.between(creacion, timestamp).toMillis()) / 3_600_000.0;
                     cantidadEntregados++;
                     sumaLeadTimeHoras += horas;
                     promedioLeadTime = sumaLeadTimeHoras / cantidadEntregados;
@@ -132,6 +132,8 @@ public class ReportMetricsService {
     public java.util.Map<String, Object> getMetrics() {
         java.util.Map<String, Object> metrics = new HashMap<>();
         metrics.put("promedioLeadTime", promedioLeadTime);
+        metrics.put("promedioLeadTimeMinutos", promedioLeadTime * 60.0);
+        metrics.put("pedidosEntregados", cantidadEntregados);
         metrics.put("pedidosActivos", pedidosActivos);
         metrics.put("ventasTotales", ventasTotales);
         return metrics;
@@ -162,14 +164,11 @@ public class ReportMetricsService {
         return resultado;
     }
 
+    /** Lead time real por pedido entregado (CREADO -> ENTREGADO), calculado desde report_logs. */
     public List<java.util.Map<String, Object>> getLeadTimeTrend() {
         List<OrderEventLog> eventos = repository.findAllByOrderByEventTimestampAsc();
         Map<Long, Instant> creacionPorPedido = new HashMap<>();
         List<java.util.Map<String, Object>> resultado = new ArrayList<>();
-
-        resultado.add(java.util.Map.of("orderId", 1, "entregadoEn", "2026-09-10T14:30:00Z", "leadTimeHoras", 2.5));
-        resultado.add(java.util.Map.of("orderId", 2, "entregadoEn", "2026-09-11T16:45:00Z", "leadTimeHoras", 1.2));
-        resultado.add(java.util.Map.of("orderId", 5, "entregadoEn", "2026-09-12T10:15:00Z", "leadTimeHoras", 3.0));
 
         for (OrderEventLog e : eventos) {
             if ("CREADO".equals(e.getStatus())) {
@@ -177,13 +176,13 @@ public class ReportMetricsService {
             } else if ("ENTREGADO".equals(e.getStatus())) {
                 Instant inicio = creacionPorPedido.get(e.getOrderId());
                 if (inicio != null) {
-                    double horas = Duration.between(inicio, e.getEventTimestamp()).toMinutes() / 60.0;
-                    if (horas < 0.1) horas = 0.5;
+                    double horas = Math.max(0, Duration.between(inicio, e.getEventTimestamp()).toMillis()) / 3_600_000.0;
 
                     java.util.Map<String, Object> punto = new HashMap<>();
                     punto.put("orderId", e.getOrderId());
                     punto.put("entregadoEn", e.getEventTimestamp().toString());
                     punto.put("leadTimeHoras", horas);
+                    punto.put("leadTimeMinutos", horas * 60.0);
                     resultado.add(punto);
                 }
             }
@@ -192,13 +191,6 @@ public class ReportMetricsService {
     }
 
     public List<java.util.Map<String, Object>> getTopProductos() {
-        if (productosVendidos.isEmpty()) {
-            return List.of(
-                    java.util.Map.of("nombre", "MacBook Pro M3", "cantidad", 14),
-                    java.util.Map.of("nombre", "Monitor LG UltraWide", "cantidad", 9),
-                    java.util.Map.of("nombre", "Teclado Mecánico Keychron K2", "cantidad", 5)
-            );
-        }
         return productosVendidos.values().stream()
                 .sorted((a, b) -> Integer.compare(
                         (int) b.get("cantidad"),

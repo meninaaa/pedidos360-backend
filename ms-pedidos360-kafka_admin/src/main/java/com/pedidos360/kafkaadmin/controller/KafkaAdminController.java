@@ -42,7 +42,9 @@ public class KafkaAdminController {
         return ResponseEntity.ok(kafkaAdminService.getTopicDetail(topicName));
     }
 
-    @PatchMapping("/topics/{topicName}")
+    // PUT y PATCH sobre el mismo recurso (el BFF reenvía PUT). Alias /config por compatibilidad con la documentación.
+    @RequestMapping(value = {"/topics/{topicName}", "/topics/{topicName}/config"},
+            method = {RequestMethod.PUT, RequestMethod.PATCH})
     public ResponseEntity<TopicDetailDTO> updateTopic(
             @PathVariable String topicName,
             @RequestBody TopicConfigUpdateDTO updateDTO)

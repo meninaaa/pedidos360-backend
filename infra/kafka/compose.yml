@@ -47,6 +47,7 @@ services:
   kafka-1:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-1-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -71,6 +72,7 @@ services:
   kafka-2:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-2-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -95,6 +97,7 @@ services:
   kafka-3:
     image: confluentinc/cp-kafka:7.5.0
     container_name: kafka-3-pedidos360
+    restart: unless-stopped
     depends_on:
       - zookeeper-1
       - zookeeper-2
